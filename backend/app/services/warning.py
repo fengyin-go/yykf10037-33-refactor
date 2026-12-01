@@ -20,15 +20,17 @@ class WarningService(BaseModuleService):
     ACTION_RULES = {"确认接收": "已发布", "扩大范围": "待确认", "解除预警": "已解除"}
     NEGATIVE_ACTIONS = []
 
-    def run_action(self, entry_id: int, action: str) -> tuple[dict[str, Any] | None, str]:
-        entry, message = super().run_action(entry_id, action)
-        if entry is None:
-            return entry, message
-
+    def after_action(
+        self,
+        entry: dict[str, Any],
+        action: str,
+        message: str,
+        payload: dict[str, Any],
+    ) -> str:
         # 跨模块联动：预警发布后影响避难场所状态
         if action == "确认接收" and entry.get("status") == "已发布":
-            result = on_warning_published(entry_id)
+            result = on_warning_published(int(entry["id"]))
             affected = result.get("affected_shelters", 0)
             if affected > 0:
                 message += f"；该预警已影响{affected}个避难场所（推进为待准备状态）"
-        return entry
+        return message

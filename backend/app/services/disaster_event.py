@@ -17,15 +17,17 @@ class DisasterEventService(BaseModuleService):
     ACTION_RULES = {"确认响应": "处置中", "升级等级": "待响应", "解除灾害": "已解除"}
     NEGATIVE_ACTIONS = []
 
-    def run_action(self, entry_id: int, action: str) -> tuple[dict[str, Any] | None, str]:
-        entry, message = super().run_action(entry_id, action)
-        if entry is None:
-            return entry, message
-
+    def after_action(
+        self,
+        entry: dict[str, Any],
+        action: str,
+        message: str,
+        payload: dict[str, Any],
+    ) -> str:
         # 跨模块联动：确认响应时自动创建队伍调度和物资调配
         if action == "确认响应":
-            result = on_disaster_event_confirmed(entry_id)
+            result = on_disaster_event_confirmed(int(entry["id"]))
             triggered = result.get("triggered_deploys", 0) + result.get("triggered_allocs", 0)
             if triggered > 0:
                 message += f"；同时触发了{triggered}条跨模块联动记录"
-        return entry, message
+        return message

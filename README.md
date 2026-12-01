@@ -12,12 +12,13 @@
 ├── frontend/                 Vue 3 + Vite + TypeScript 前端
 │   ├── src/views/WorkbenchView.vue|tsx  全部模块共享工作台
 │   ├── src/data/modules.ts              18个业务模块配置
-│   ├── src/api/              统一请求封装
+│   ├── src/api/              统一请求封装（workbench.ts 收拢列表/导出/登记/动作/回执）
 │   └── vite.config.ts        dev server 配置（open: false）
 ├── backend/                  FastAPI（Python） 后端
-│   ├── app/routers/resource.py  通用查询/导出/登记/动作接口
+│   ├── app/routers/resource.py  通用查询/导出/登记/动作/回执接口
 │   ├── app/services/<key>.py    每个模块独立领域逻辑
-│   ├── app/services/base.py     共享服务骨架
+│   ├── app/services/base.py     共享服务骨架（状态流转 + 办理回执）
+│   ├── app/services/receipts.py 按模块隔离的办理回执日志
 │   └── app/store.py          内存数据仓库与示例数据
 ├── .gitignore
 └── docker-compose.yml
@@ -76,5 +77,11 @@ npm run dev
 - 全部模块共享`frontend/src/views/WorkbenchView.vue|tsx`和一套资源路由。
 - 每个模块仍保留独立`backend/app/services/<模块>.py`；纯前端保留
   `frontend/src/domain/<模块>.ts`，用于承载业务逻辑。
-- 列表接口统一返回 `{ items, total, page, size }`，动作接口统一返回 `{ ok, message }`。
+- 列表接口统一返回 `{ items, total, page, size }`，动作接口统一返回 `{ ok, message }`，
+  并附 `receipt` 办理回执条目；兼容原有字段，页面照旧读取 `ok/message`。
 - 状态流转只允许在 `app/services` 里改，路由层不做业务判断。
+- 办理回执按 `模块 + 记录 + 动作` 隔离：`GET /api/<模块>/receipts?entry_id=` 只回本模块回执，
+  物资审批回执不会出现在队伍调度的同号记录下。动作可带 `request_id`，同模块重复请求回放原回执。
+- 队伍调度选用配套装备（`选用配套装备` / `撤回配套装备`）只写本调度单的回执；
+  确认出动时按本调度单的选用回执核对物资调配审批（`GET /api/cross-module/material-approval?alloc_id=`），
+  未关联配套物资的普通出动不受影响。

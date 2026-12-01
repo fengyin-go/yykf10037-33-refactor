@@ -57,7 +57,7 @@ def export_entries(
     items, _ = service.list_entries(
         filters=filters, keyword=keyword, status=status, page=1, size=1_000_000)
     output = io.StringIO()
-    output.write("\ufeff")
+    output.write("﻿")
     writer = csv.writer(output, lineterminator="\n")
     writer.writerow(["id", *service.LIST_FIELDS, "status"])
     for item in items:
@@ -73,6 +73,34 @@ def export_entries(
     )
 
 
+@router.get("/{module}/pending", response_model=list[dict])
+def list_pending(
+    module: str,
+    request_id: str | None = Query(default=None),
+    limit: int = Query(default=50, ge=1, le=200),
+) -> list[dict[str, Any]]:
+    """本模块还在途（已登记待办、尚无办理回执）的请求，只查本模块。"""
+    service = require_service(module)
+    items = service.list_pending(request_id=request_id, limit=limit)
+    return items
+
+
+@router.get("/{module}/receipts", response_model=list[dict])
+def list_receipts(
+    module: str,
+    entry_id: int | None = Query(default=None),
+    action: str | None = Query(default=None),
+    request_id: str | None = Query(default=None),
+    limit: int = Query(default=50, ge=1, le=200),
+) -> list[dict[str, Any]]:
+    """只回本模块的办理回执；跨模块同号记录不会被带出来。"""
+    service = require_service(module)
+    items = service.list_receipts(entry_id=entry_id, action=action, limit=limit)
+    if request_id:
+        items = [item for item in items if item.get("request_id") == request_id]
+    return items
+
+
 @router.get("/{module}/{entry_id}", response_model=dict)
 def get_entry(module: str, entry_id: int) -> dict[str, Any]:
     service = require_service(module)
@@ -80,6 +108,20 @@ def get_entry(module: str, entry_id: int) -> dict[str, Any]:
     if entry is None:
         raise HTTPException(status_code=404, detail=f"{service.ENTITY} {entry_id} 不存在或已归档")
     return entry
+
+
+@router.get("/{module}/{entry_id}/receipts", response_model=list[dict])
+def get_entry_receipts(
+    module: str,
+    entry_id: int,
+    action: str | None = Query(default=None),
+    limit: int = Query(default=50, ge=1, le=200),
+) -> list[dict[str, Any]]:
+    """重新进入原页面时按模块 + 记录找回已发出的办理回执。"""
+    service = require_service(module)
+    if service.get_entry(entry_id) is None:
+        raise HTTPException(status_code=404, detail=f"{service.ENTITY} {entry_id} 不存在或已归档")
+    return service.list_receipts(entry_id=entry_id, action=action, limit=limit)
 
 
 @router.post("/{module}", response_model=ActionResult)
@@ -94,5 +136,11 @@ def create_entry(module: str, payload: EntryPayload) -> ActionResult:
 @router.post("/{module}/{entry_id}/actions", response_model=ActionResult)
 def run_action(module: str, entry_id: int, payload: ActionPayload) -> ActionResult:
     service = require_service(module)
-    entry, message = service.run_action(entry_id, payload.action.strip())
-    return ActionResult(ok=entry is not None, message=message, entry=entry)
+    action = payload.action.strip()
+    entry, message, receipt = service.execute_action(
+        entry_id,
+        action,
+        payload.resolved_context(),
+        payload.request_id,
+    )
+    return ActionResult(ok=entry is not None, message=message, entry=entry, receipt=receipt)

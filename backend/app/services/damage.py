@@ -20,17 +20,19 @@ class DamageService(BaseModuleService):
     ACTION_RULES = {"采集上报": "已评估", "补充取证": "待上报", "完成汇总": "已汇总"}
     NEGATIVE_ACTIONS = []
 
-    def run_action(self, entry_id: int, action: str) -> tuple[dict[str, Any] | None, str]:
-        entry, message = super().run_action(entry_id, action)
-        if entry is None:
-            return entry, message
-
+    def after_action(
+        self,
+        entry: dict[str, Any],
+        action: str,
+        message: str,
+        payload: dict[str, Any],
+    ) -> str:
         # 跨模块联动：完成汇总时自动创建恢复重建方案
         if action == "完成汇总":
-            result = on_damage_summarized(entry_id)
+            result = on_damage_summarized(int(entry["id"]))
             created = result.get("created_restore", 0)
             if created:
                 message += f"；已自动创建恢复重建方案（编号{result.get('方案编号', '')}）"
             else:
                 message += f"；{result.get('message', '已存在关联恢复方案')}"
-        return entry
+        return message
